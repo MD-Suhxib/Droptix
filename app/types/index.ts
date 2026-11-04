@@ -30,6 +30,9 @@ export interface SeatHoldResponse {
     expires_at: string;
     status: string;
   };
+  holds?: HeldSeatItem[];
+  swappedFrom?: number[];
+  message?: string;
   error?: string;
 }
 
@@ -85,15 +88,25 @@ export interface SeatItem {
 
 export type Step = "landing" | "queue" | "seats" | "checkout" | "confirmation";
 
+export interface HeldSeatItem {
+  holdId: number;
+  seatId: number;
+  seatNumber: string;
+  expiresAt: string;
+}
+
 export interface BookingState {
   userId: string;
   eventId: number;
+  bookingMode?: "single" | "multiple";
   queuePosition?: number;
   selectedSeatId?: number;
   selectedSeatNumber?: string;
   holdId?: number;
   expiresAt?: string;
+  selectedSeats?: HeldSeatItem[];
   ticketId?: number;
+  ticketIds?: number[];
   providerPaymentId?: string;
   amount?: number;
 }

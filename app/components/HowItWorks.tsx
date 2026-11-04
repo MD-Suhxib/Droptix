@@ -4,32 +4,26 @@ export function HowItWorks() {
   const steps = [
     {
       num: "01",
-      title: "Join the queue",
-      desc: "Enter our high-demand waiting room. Real-time FIFO tracking assigns your unique position.",
-      icon: "👥",
-    },
-    {
-      num: "02",
-      title: "Choose your seat",
-      desc: "Browse live seat availability (A-1 to A-10) with instant PostgreSQL row-locking protection.",
+      title: "Choose your seats",
+      desc: "Browse live seat availability on our visual map and choose your favorite seats in seconds.",
       icon: "🎟️",
     },
     {
-      num: "03",
-      title: "5-minute seat hold",
-      desc: "Selected seat is locked exclusively for you. Other buyers receive 409 Conflict.",
+      num: "02",
+      title: "5-minute hold",
+      desc: "Your seats are reserved exclusively for you for 5 minutes, giving you plenty of time to checkout.",
       icon: "⏱️",
     },
     {
-      num: "04",
-      title: "Complete payment",
-      desc: "Simulated secure payment workflow with idempotent webhook confirmation safeguards.",
+      num: "03",
+      title: "Instant checkout",
+      desc: "Review your selected seats, confirm your order, and complete payment through secure checkout.",
       icon: "💳",
     },
     {
-      num: "05",
-      title: "Receive ticket",
-      desc: "Confirmed ticket generated instantly with one-click cancellation and waitlist promotion.",
+      num: "04",
+      title: "Get your tickets",
+      desc: "Receive your official digital ticket stub instantly with entrance gates and barcode details.",
       icon: "🎉",
     },
   ];
@@ -39,17 +33,17 @@ export function HowItWorks() {
       <div className="mx-auto max-w-5xl">
         <div className="text-center mb-8">
           <span className="text-xs font-semibold uppercase tracking-widest text-indigo-400">
-            Seamless Booking Experience
+            Simple 4-Step Process
           </span>
           <h2 className="mt-1 text-2xl font-bold text-white tracking-tight sm:text-3xl">
-            How DropTix Works
+            How It Works
           </h2>
           <p className="mt-2 text-sm text-zinc-400 max-w-xl mx-auto">
-            Designed to guarantee fairness, eliminate double-booking, and withstand high-concurrency flash sales.
+            Quick, transparent, and fair ticketing built for high-demand concert events.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {steps.map((s, idx) => (
             <div
               key={idx}

@@ -32,43 +32,32 @@ const STEPS: StepConfig[] = [
     lockReason: "",
   },
   {
-    key: "queue",
-    index: 2,
-    label: "Waiting Room",
-    shortLabel: "2. Queue",
-    icon: "⏳",
-    isUnlocked: (booking, currentStep) =>
-      Boolean(booking.queuePosition) || currentStep === "queue" || currentStep === "seats" || currentStep === "checkout" || currentStep === "confirmation",
-    lockReason: "Please click 'Join Waiting Room' below to enter the line first.",
-  },
-  {
     key: "seats",
-    index: 3,
+    index: 2,
     label: "Seat Selection",
-    shortLabel: "3. Seats",
+    shortLabel: "2. Seats",
     icon: "💺",
-    isUnlocked: (booking, currentStep) =>
-      Boolean(booking.queuePosition || booking.selectedSeatId || booking.holdId) ||
-      currentStep === "seats" ||
-      currentStep === "checkout" ||
-      currentStep === "confirmation",
-    lockReason: "Please join the waiting room first to be admitted to seat selection.",
+    isUnlocked: () => true,
+    lockReason: "",
   },
   {
     key: "checkout",
-    index: 4,
+    index: 3,
     label: "Checkout",
-    shortLabel: "4. Checkout",
+    shortLabel: "3. Checkout",
     icon: "💳",
     isUnlocked: (booking, currentStep) =>
-      Boolean(booking.holdId) || currentStep === "checkout" || currentStep === "confirmation",
-    lockReason: "Please select and hold an available seat first before going to checkout.",
+      Boolean(booking.holdId) ||
+      Boolean(booking.selectedSeats && booking.selectedSeats.length > 0) ||
+      currentStep === "checkout" ||
+      currentStep === "confirmation",
+    lockReason: "Please select and hold available seat(s) first before going to checkout.",
   },
   {
     key: "confirmation",
-    index: 5,
+    index: 4,
     label: "Ticket Stub",
-    shortLabel: "5. Ticket",
+    shortLabel: "4. Ticket",
     icon: "🎟️",
     isUnlocked: (booking, currentStep) =>
       Boolean(booking.ticketId) || currentStep === "confirmation",

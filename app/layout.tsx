@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "DropTix - Flash-Sale Ticket Booking Platform",
   description:
-    "High-demand ticket reservation system featuring PostgreSQL row locking, 5-minute atomic holds, fair FIFO waiting queue, and payment confirmation.",
+    "High-demand concert ticketing platform with real-time seat selection, 5-minute reservations, and instant digital tickets.",
 };
 
 export default function RootLayout({

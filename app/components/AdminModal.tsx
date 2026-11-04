@@ -276,7 +276,7 @@ export function AdminModal({ isOpen, onClose, onSeatsReset }: AdminModalProps) {
                   <span>⚡</span> Testing Actions
                 </h4>
                 <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  Resetting marks all 10 seats as <strong>AVAILABLE</strong> in PostgreSQL, cancels all active holds, cancels confirmed tickets, and clears waitlist queues.
+                  Resetting marks all 10 seats as <strong>AVAILABLE</strong>, cancels all active holds, cancels confirmed tickets, and clears waitlists.
                 </p>
               </div>
 

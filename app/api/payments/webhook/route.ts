@@ -7,17 +7,24 @@ export async function POST(request: Request) {
 
         const {
             holdId,
+            holdIds,
             providerPaymentId,
             amount,
             status,
         } = body;
 
-        if (!holdId || !providerPaymentId || !amount || !status) {
+        const targetHoldIds: number[] =
+            Array.isArray(holdIds) && holdIds.length > 0
+                ? holdIds.map(Number)
+                : holdId
+                ? [Number(holdId)]
+                : [];
+
+        if (targetHoldIds.length === 0 || !providerPaymentId || !amount || !status) {
             return NextResponse.json(
                 {
                     success: false,
-                    error:
-                        "holdId, providerPaymentId, amount and status are required",
+                    error: "holdId(s), providerPaymentId, amount and status are required",
                 },
                 { status: 400 }
             );
@@ -40,73 +47,96 @@ export async function POST(request: Request) {
             );
         }
 
-        const { data, error } = await supabase.rpc("confirm_payment", {
-            p_hold_id: holdId,
-            p_provider_payment_id: providerPaymentId,
-            p_amount: amount,
-        });
+        // Multi-seat confirmation
+        const confirmedTicketIds: number[] = [];
+        let primaryPaymentRecord: Record<string, unknown> = {};
 
-        if (error) {
-            return NextResponse.json(
-                {
-                    success: false,
-                    error: error.message,
-                },
-                { status: 400 }
-            );
-        }
+        for (let i = 0; i < targetHoldIds.length; i++) {
+            const currentHoldId = targetHoldIds[i];
+            const currentPaymentId =
+                targetHoldIds.length > 1
+                    ? `${providerPaymentId}-H${currentHoldId}`
+                    : providerPaymentId;
+            const perSeatAmount = Math.round(Number(amount) / targetHoldIds.length);
 
-        const paymentRecord =
-            (Array.isArray(data) ? data[0] : (data ?? {})) || {};
+            const { data, error } = await supabase.rpc("confirm_payment", {
+                p_hold_id: currentHoldId,
+                p_provider_payment_id: currentPaymentId,
+                p_amount: perSeatAmount,
+            });
 
-        let ticketId =
-            paymentRecord.ticket_id ??
-            paymentRecord.ticketId ??
-            paymentRecord.ticket?.id ??
-            paymentRecord.id;
-
-        // If ticket_id is not directly in RPC return data, query payments table by provider_payment_id
-        if (!ticketId && providerPaymentId) {
-            const { data: paymentRow } = await supabase
-                .from("payments")
-                .select("ticket_id")
-                .eq("provider_payment_id", providerPaymentId)
-                .maybeSingle();
-
-            if (paymentRow?.ticket_id) {
-                ticketId = paymentRow.ticket_id;
+            if (error) {
+                console.error(`Error confirming hold #${currentHoldId}:`, error);
+                return NextResponse.json(
+                    {
+                        success: false,
+                        error: `Payment failed for hold #${currentHoldId}: ${error.message}. (Note: If using multi-seat checkout, ensure PostgreSQL check_ticket_limit allows up to 4 tickets).`,
+                    },
+                    { status: 400 }
+                );
             }
-        }
 
-        // Fallback: query tickets table by seat_id from the hold
-        if (!ticketId && holdId) {
-            const { data: holdRow } = await supabase
-                .from("holds")
-                .select("seat_id")
-                .eq("id", holdId)
-                .maybeSingle();
+            const paymentRecord =
+                (Array.isArray(data) ? data[0] : (data ?? {})) || {};
 
-            if (holdRow?.seat_id) {
-                const { data: ticketRow } = await supabase
-                    .from("tickets")
-                    .select("id")
-                    .eq("seat_id", holdRow.seat_id)
-                    .eq("status", "CONFIRMED")
-                    .order("created_at", { ascending: false })
-                    .limit(1)
+            if (i === 0) {
+                primaryPaymentRecord = paymentRecord;
+            }
+
+            let ticketId =
+                paymentRecord.ticket_id ??
+                paymentRecord.ticketId ??
+                paymentRecord.ticket?.id ??
+                paymentRecord.id;
+
+            // Fallback: query payments table by provider_payment_id
+            if (!ticketId) {
+                const { data: paymentRow } = await supabase
+                    .from("payments")
+                    .select("ticket_id")
+                    .eq("provider_payment_id", currentPaymentId)
                     .maybeSingle();
 
-                if (ticketRow?.id) {
-                    ticketId = ticketRow.id;
+                if (paymentRow?.ticket_id) {
+                    ticketId = paymentRow.ticket_id;
                 }
+            }
+
+            // Fallback: query tickets table by seat_id from the hold
+            if (!ticketId) {
+                const { data: holdRow } = await supabase
+                    .from("holds")
+                    .select("seat_id")
+                    .eq("id", currentHoldId)
+                    .maybeSingle();
+
+                if (holdRow?.seat_id) {
+                    const { data: ticketRow } = await supabase
+                        .from("tickets")
+                        .select("id")
+                        .eq("seat_id", holdRow.seat_id)
+                        .eq("status", "CONFIRMED")
+                        .order("created_at", { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
+
+                    if (ticketRow?.id) {
+                        ticketId = ticketRow.id;
+                    }
+                }
+            }
+
+            if (ticketId) {
+                confirmedTicketIds.push(Number(ticketId));
             }
         }
 
         return NextResponse.json({
             success: true,
             payment: {
-                ...paymentRecord,
-                ticket_id: ticketId ?? paymentRecord.ticket_id,
+                ...primaryPaymentRecord,
+                ticket_id: confirmedTicketIds[0] ?? primaryPaymentRecord.ticket_id,
+                ticket_ids: confirmedTicketIds,
             },
         });
     } catch {

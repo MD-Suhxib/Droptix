@@ -7,17 +7,25 @@ export async function POST(request: Request) {
 
         const {
             holdId,
+            holdIds,
             amount,
             delayMs,
             shouldFail,
             duplicateCallback,
         } = body;
 
-        if (!holdId || !amount) {
+        const targetHoldIds: number[] =
+            Array.isArray(holdIds) && holdIds.length > 0
+                ? holdIds.map(Number)
+                : holdId
+                ? [Number(holdId)]
+                : [];
+
+        if (targetHoldIds.length === 0 || !amount) {
             return NextResponse.json(
                 {
                     success: false,
-                    error: "holdId and amount are required",
+                    error: "holdId(s) and amount are required",
                 },
                 { status: 400 }
             );
@@ -47,7 +55,8 @@ export async function POST(request: Request) {
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
-                    holdId,
+                    holdId: targetHoldIds[0],
+                    holdIds: targetHoldIds,
                     providerPaymentId: payment.providerPaymentId,
                     amount,
                     status: payment.status,
@@ -82,7 +91,8 @@ export async function POST(request: Request) {
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
-                        holdId,
+                        holdId: targetHoldIds[0],
+                        holdIds: targetHoldIds,
                         providerPaymentId: payment.providerPaymentId,
                         amount,
                         status: payment.status,
@@ -104,9 +114,9 @@ export async function POST(request: Request) {
         return NextResponse.json(
             {
                 success: false,
-                error: "Payment request failed",
+                error: "Invalid request",
             },
-            { status: 500 }
+            { status: 400 }
         );
     }
 }

@@ -76,15 +76,6 @@ export function Header({
           >
             How It Works
           </button>
-          <button
-            onClick={() => {
-              onGoHome?.();
-              onNavigateTab?.("system-architecture");
-            }}
-            className="hover:text-white transition-colors"
-          >
-            Backend Features
-          </button>
         </nav>
 
         {/* Right side controls */}
@@ -116,7 +107,7 @@ export function Header({
                   setTempUserId(userId);
                   setIsEditingUser(true);
                 }}
-                title="Click to change User ID for multi-user demo testing"
+                title="Click to edit user ID"
                 className="font-mono text-zinc-200 hover:text-indigo-400 transition-colors flex items-center gap-1"
               >
                 <span>{userId}</span>
@@ -125,10 +116,10 @@ export function Header({
             )}
           </div>
 
-          {/* Demo Mode Badge */}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-950/60 px-2.5 py-1 text-[11px] font-semibold text-indigo-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-ping" />
-            Demo Mode
+          {/* Live Sale Badge */}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+            Live Sale
           </span>
 
           {/* Admin Button */}
@@ -140,16 +131,6 @@ export function Header({
             >
               <span>🛡️</span>
               <span>Admin</span>
-            </button>
-          )}
-
-          {onResetDemo && (
-            <button
-              onClick={onResetDemo}
-              title="Reset current demo session"
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:border-rose-500/50 hover:bg-rose-950/30 hover:text-rose-300 transition-all text-xs"
-            >
-              🔄
             </button>
           )}
         </div>

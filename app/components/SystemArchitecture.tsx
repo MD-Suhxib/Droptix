@@ -12,7 +12,7 @@ export function SystemArchitecture() {
       title: "5-Minute Seat Holds",
       code: "expires_at + 5 min",
       status: "Enforced",
-      desc: "Holds automatically expire if unpurchased. `POST /api/holds/expire` triggers cleanup.",
+      desc: "Holds automatically expire after 5 minutes if unpurchased to ensure seats are released fairly.",
     },
     {
       title: "Idempotent Webhooks",

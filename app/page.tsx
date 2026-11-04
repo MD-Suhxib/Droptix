@@ -3,12 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { Header } from "./components/Header";
 import { HowItWorks } from "./components/HowItWorks";
-import { SystemArchitecture } from "./components/SystemArchitecture";
-import { QueueStatus } from "./components/QueueStatus";
 import { SeatMap } from "./components/SeatMap";
 import { CheckoutCard } from "./components/CheckoutCard";
 import { TicketCard } from "./components/TicketCard";
-import { DemoControls } from "./components/DemoControls";
 import { ProgressStepper } from "./components/ProgressStepper";
 import { AdminModal } from "./components/AdminModal";
 
@@ -17,6 +14,7 @@ import {
   BookingState,
   JoinQueueResponse,
   PaymentCreateResponse,
+  HeldSeatItem,
 } from "./types";
 import {
   getOrCreateUserId,
@@ -83,9 +81,49 @@ export default function Home() {
     setBooking({
       userId: userId,
       eventId: 1,
+      selectedSeats: [],
     });
     setQueueError(null);
     setStepWarning(null);
+  };
+
+  const handleReleaseHold = async (seatId?: number) => {
+    try {
+      await fetch("/api/seats/release", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: userId, seatId }),
+      });
+      setBooking((prev) => {
+        if (seatId && prev.selectedSeats) {
+          const remaining = prev.selectedSeats.filter((s) => s.seatId !== seatId);
+          const next = {
+            ...prev,
+            selectedSeats: remaining,
+            holdId: remaining[0]?.holdId,
+            selectedSeatId: remaining[0]?.seatId,
+            selectedSeatNumber: remaining.map((s) => s.seatNumber).join(", "),
+            expiresAt: remaining[0]?.expiresAt,
+          };
+          saveBookingState(next);
+          return next;
+        }
+
+        const next = {
+          ...prev,
+          holdId: undefined,
+          selectedSeatId: undefined,
+          selectedSeatNumber: undefined,
+          selectedSeats: [],
+          expiresAt: undefined,
+        };
+        saveBookingState(next);
+        return next;
+      });
+      setSeatsVersion((v) => v + 1);
+    } catch {
+      // quiet fail
+    }
   };
 
   // Step 1 -> Step 2: Join Waiting Room
@@ -140,15 +178,40 @@ export default function Home() {
     setBooking((prev) => {
       const next = {
         ...prev,
+        bookingMode: "single" as const,
         holdId,
         selectedSeatId: seatId,
         selectedSeatNumber: seatNumber,
+        selectedSeats: [
+          {
+            holdId,
+            seatId,
+            seatNumber,
+            expiresAt: validExpiresAt,
+          },
+        ],
         expiresAt: validExpiresAt,
       };
       saveBookingState(next);
       return next;
     });
     setStep("checkout");
+  };
+
+  const handleMultiHoldSuccess = (seats: HeldSeatItem[]) => {
+    setBooking((prev) => {
+      const next = {
+        ...prev,
+        bookingMode: "multiple" as const,
+        selectedSeats: seats,
+        holdId: seats[0]?.holdId,
+        selectedSeatId: seats[0]?.seatId,
+        selectedSeatNumber: seats.map((s) => s.seatNumber).join(", "),
+        expiresAt: seats[0]?.expiresAt,
+      };
+      saveBookingState(next);
+      return next;
+    });
   };
 
   // Step 4 Success -> Step 5
@@ -161,6 +224,11 @@ export default function Home() {
       ((paymentResp.webhook as Record<string, unknown>)?.ticket_id as number) ??
       1;
 
+    const rawTicketIds =
+      (paymentObj.ticket_ids as number[]) ??
+      ((paymentResp.webhook?.payment as Record<string, unknown>)?.ticket_ids as number[]) ??
+      [tId];
+
     const pId =
       paymentResp.providerPaymentId ||
       (paymentObj.provider_payment_id as string) ||
@@ -170,6 +238,7 @@ export default function Home() {
       const next = {
         ...prev,
         ticketId: tId,
+        ticketIds: rawTicketIds,
         providerPaymentId: pId,
       };
       saveBookingState(next);
@@ -187,26 +256,21 @@ export default function Home() {
     }
 
     if (targetStep === "queue") {
-      if (!booking.queuePosition && step === "landing") {
-        setStepWarning("Please click 'Join Waiting Room' below first to get your position in line.");
-        return;
-      }
       setStep("queue");
       return;
     }
 
     if (targetStep === "seats") {
-      if (!booking.queuePosition && !booking.selectedSeatId && !booking.holdId) {
-        setStepWarning("Please join the waiting room first to be admitted to seat selection.");
-        return;
-      }
       setStep("seats");
       return;
     }
 
     if (targetStep === "checkout") {
-      if (!booking.holdId) {
-        setStepWarning("Please select and hold an available seat first before going to checkout.");
+      const hasHold =
+        Boolean(booking.holdId) ||
+        Boolean(booking.selectedSeats && booking.selectedSeats.length > 0);
+      if (!hasHold) {
+        setStepWarning("Please select and hold available seat(s) first before going to checkout.");
         return;
       }
       setStep("checkout");
@@ -299,26 +363,16 @@ export default function Home() {
                   </div>
 
                   <p className="text-sm text-zinc-400 leading-relaxed max-w-2xl">
-                    Experience the ultimate flash-sale ticket drop. Featuring real-time PostgreSQL concurrency locking, 5-minute atomic seat reservations, and fair waitlist queueing.
+                    Experience the ultimate flash-sale ticket drop. Select your seats in real time, reserve with a guaranteed 5-minute hold, and checkout instantly.
                   </p>
 
                   <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
                     <button
-                      disabled={isJoiningQueue}
-                      onClick={handleJoinQueue}
+                      onClick={() => setStep("seats")}
                       className="px-8 py-4 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500 text-white font-extrabold text-base shadow-xl shadow-indigo-600/25 hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2"
                     >
-                      {isJoiningQueue ? (
-                        <>
-                          <span className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>Joining Queue...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Join Waiting Room</span>
-                          <span className="text-xl">→</span>
-                        </>
-                      )}
+                      <span>Select Seats</span>
+                      <span className="text-xl">→</span>
                     </button>
 
                     <div className="text-xs text-zinc-400 self-center">
@@ -336,24 +390,24 @@ export default function Home() {
                 <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-zinc-800 pt-6 lg:pt-0 lg:pl-8 flex flex-col justify-center space-y-4">
                   <div className="rounded-2xl bg-zinc-950/80 p-5 border border-zinc-800/80 space-y-3">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                      High Demand • Fair Queue
+                      Event Highlights
                     </h3>
                     <ul className="space-y-2.5 text-xs text-zinc-300">
                       <li className="flex items-center gap-2">
                         <span className="text-emerald-400">✓</span>
-                        <span>PostgreSQL Atomic Locking</span>
+                        <span>Live Musical Performance</span>
                       </li>
                       <li className="flex items-center gap-2">
                         <span className="text-emerald-400">✓</span>
-                        <span>5-Minute Seat Hold Period</span>
+                        <span>Interactive Visual Seat Selection</span>
                       </li>
                       <li className="flex items-center gap-2">
                         <span className="text-emerald-400">✓</span>
-                        <span>1 Ticket Per User Protection</span>
+                        <span>Guaranteed 5-Minute Hold</span>
                       </li>
                       <li className="flex items-center gap-2">
                         <span className="text-emerald-400">✓</span>
-                        <span>Automated Waitlist Promotion</span>
+                        <span>Instant Digital Admission Ticket</span>
                       </li>
                     </ul>
                   </div>
@@ -365,52 +419,57 @@ export default function Home() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
                 <div className="text-2xl mb-2">⚡</div>
-                <h3 className="text-sm font-bold text-white mb-1">High Demand</h3>
-                <p className="text-xs text-zinc-400">Built to handle thousands of concurrent ticket requests safely.</p>
+                <h3 className="text-sm font-bold text-white mb-1">Instant Reservation</h3>
+                <p className="text-xs text-zinc-400">Select your favorite seats and lock them down in real time.</p>
               </div>
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
                 <div className="text-2xl mb-2">⚖️</div>
-                <h3 className="text-sm font-bold text-white mb-1">Fair Queue</h3>
-                <p className="text-xs text-zinc-400">FIFO waiting room ensures first-come, first-served position integrity.</p>
+                <h3 className="text-sm font-bold text-white mb-1">Clean & Transparent</h3>
+                <p className="text-xs text-zinc-400">Zero hidden fees with real-time seat availability updates.</p>
               </div>
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
                 <div className="text-2xl mb-2">🛡️</div>
-                <h3 className="text-sm font-bold text-white mb-1">Secure Checkout</h3>
-                <p className="text-xs text-zinc-400">Idempotent webhook handlers eliminate duplicate billing.</p>
+                <h3 className="text-sm font-bold text-white mb-1">Verified Digital Tickets</h3>
+                <p className="text-xs text-zinc-400">Instant digital pass generation with secure verification codes.</p>
               </div>
             </div>
 
-            {/* How It Works & Architecture */}
+            {/* How It Works */}
             <HowItWorks />
-            <SystemArchitecture />
           </div>
-        )}
-
-        {step === "queue" && (
-          <QueueStatus
-            eventId={1}
-            userId={userId}
-            onProceedToSeats={() => setStep("seats")}
-            onBackToEvent={() => setStep("landing")}
-          />
         )}
 
         {step === "seats" && (
           <SeatMap
             userId={userId}
+            bookingMode={booking.bookingMode || "single"}
+            onModeChange={(newMode) => {
+              setBooking((prev) => {
+                const next = { ...prev, bookingMode: newMode };
+                saveBookingState(next);
+                return next;
+              });
+            }}
+            currentHoldSeatId={booking.selectedSeatId}
+            currentHoldSeatNumber={booking.selectedSeatNumber}
+            currentSelectedSeats={booking.selectedSeats}
             onHoldSuccess={handleHoldSuccess}
-            onBackToQueue={() => setStep("queue")}
+            onMultiHoldSuccess={handleMultiHoldSuccess}
+            onReleaseHold={handleReleaseHold}
+            onProceedToCheckout={() => setStep("checkout")}
+            onBackToEvent={() => setStep("landing")}
             refreshTrigger={seatsVersion}
           />
         )}
 
         {step === "checkout" && (
-          booking.holdId ? (
+          (booking.holdId || (booking.selectedSeats && booking.selectedSeats.length > 0)) ? (
             <CheckoutCard
               holdId={booking.holdId}
               seatId={booking.selectedSeatId || 1}
               seatNumber={booking.selectedSeatNumber || "A-1"}
               expiresAt={booking.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString()}
+              seats={booking.selectedSeats}
               userId={userId}
               onPaymentSuccess={handlePaymentSuccess}
               onReturnToSeats={() => setStep("seats")}
@@ -436,7 +495,9 @@ export default function Home() {
           booking.ticketId ? (
             <TicketCard
               ticketId={booking.ticketId}
+              ticketIds={booking.ticketIds}
               seatNumber={booking.selectedSeatNumber || "A-1"}
+              seatNumbers={booking.selectedSeats?.map((s) => s.seatNumber)}
               userId={userId}
               providerPaymentId={booking.providerPaymentId}
               onTicketCancelled={() => {
@@ -466,22 +527,15 @@ export default function Home() {
       <footer className="w-full border-t border-zinc-800/80 bg-zinc-950 py-6 text-center text-xs text-zinc-500">
         <div className="mx-auto max-w-6xl px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div>
-            <span className="font-bold text-zinc-300">DropTix System Demo</span> • Next.js App Router & Supabase PostgreSQL
+            <span className="font-bold text-zinc-300">DropTix</span> • High-Demand Concert Ticketing
           </div>
           <div className="flex items-center gap-4 text-[11px] text-zinc-400">
-            <span>Concurrency: PostgreSQL Row-Locking</span>
+            <span>Verified Digital Tickets</span>
             <span>•</span>
-            <span>Rate Limiting: 10 req/min</span>
+            <span>Secure 256-bit Encryption</span>
           </div>
         </div>
       </footer>
-
-      {/* Developer Quick Controls Drawer */}
-      <DemoControls
-        currentUserId={userId}
-        onSwitchUser={handleUpdateUserId}
-        onOpenAdmin={() => setIsAdminOpen(true)}
-      />
 
       {/* Admin Panel Modal */}
       <AdminModal
