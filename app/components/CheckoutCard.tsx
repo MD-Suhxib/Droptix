@@ -30,20 +30,21 @@ export function CheckoutCard({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Multi-seat support
-  const isMultiSeat = Boolean(seats && seats.length > 0);
-  const seatList = isMultiSeat
-    ? seats!
-    : [
-        {
-          holdId: holdId || 1,
-          seatId: 1,
-          seatNumber: seatNumber || "A-1",
-          expiresAt:
-            expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-        },
-      ];
+  const seatList =
+    seats && seats.length > 0
+      ? seats
+      : [
+          {
+            holdId: holdId || 1,
+            seatId: 1,
+            seatNumber: seatNumber || "A-1",
+            expiresAt:
+              expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          },
+        ];
 
   const totalSeatsCount = seatList.length;
+  const isMultiSeat = totalSeatsCount > 1;
   const totalPriceNumber = totalSeatsCount * 10;
   const totalAmountPaise = totalSeatsCount * 1000;
 
@@ -102,16 +103,9 @@ export function CheckoutCard({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-indigo-400">
-                Secure Checkout
-              </span>
-              {isMultiSeat && (
-                <span className="px-2 py-0.5 rounded-full bg-cyan-950/80 border border-cyan-500/40 text-[10px] font-bold text-cyan-300">
-                  🛒 Multi-Seat Order ({totalSeatsCount})
-                </span>
-              )}
-            </div>
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-indigo-400">
+              Secure Checkout
+            </span>
             <h2 className="text-2xl font-extrabold text-white tracking-tight">
               {isMultiSeat ? "Your Seats Reserved" : "Your Seat Reserved"}
             </h2>
