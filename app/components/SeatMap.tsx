@@ -213,6 +213,14 @@ export function SeatMap({
       const data: SeatHoldResponse = await response.json();
 
       if (!response.ok || !data.success || !data.hold) {
+        if (response.status === 401) {
+          setErrorMessage("🔒 Please sign in to reserve seats. Redirecting to login...");
+          setTimeout(() => {
+            window.location.href = "/login?redirect=/";
+          }, 1200);
+          return;
+        }
+
         const errorLower = (data.error || "").toLowerCase();
 
         if (response.status === 409 || errorLower.includes("held") || errorLower.includes("currently held")) {
@@ -305,6 +313,15 @@ export function SeatMap({
         const data: SeatHoldResponse = await response.json();
 
         if (!response.ok || !data.success || !data.holds) {
+          if (response.status === 401) {
+            setErrorMessage("🔒 Please sign in to reserve seats. Redirecting to login...");
+            setIsHoldingSeats(false);
+            setTimeout(() => {
+              window.location.href = "/login?redirect=/";
+            }, 1200);
+            return;
+          }
+
           setErrorMessage(
             data.error || "One or more selected seats could not be held. Please try another seat."
           );

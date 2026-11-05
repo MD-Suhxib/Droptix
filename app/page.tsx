@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Header } from "./components/Header";
 import { HowItWorks } from "./components/HowItWorks";
 import { SeatMap } from "./components/SeatMap";
@@ -8,6 +9,7 @@ import { CheckoutCard } from "./components/CheckoutCard";
 import { TicketCard } from "./components/TicketCard";
 import { ProgressStepper } from "./components/ProgressStepper";
 import { AdminModal } from "./components/AdminModal";
+import { createClient } from "@/lib/supabase/client";
 
 import {
   Step,
@@ -26,6 +28,11 @@ import {
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{
+    id: string;
+    email?: string;
+    full_name?: string;
+  } | null>(null);
   const [userId, setUserId] = useState<string>("user-demo-001");
   const [step, setStep] = useState<Step>("landing");
   const [isJoiningQueue, setIsJoiningQueue] = useState(false);
@@ -40,17 +47,57 @@ export default function Home() {
     eventId: 1,
   });
 
-  // Hydration setup
+  // Hydration setup & Supabase auth listener
   useEffect(() => {
-    const id = getOrCreateUserId();
-    setUserId(id);
+    const supabase = createClient();
+
+    // Check active session on mount
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        const fullName =
+          user.user_metadata?.full_name || user.email?.split("@")[0];
+        setCurrentUser({
+          id: user.id,
+          email: user.email,
+          full_name: fullName,
+        });
+        setUserId(user.id);
+        setBooking((prev) => ({ ...prev, userId: user.id }));
+      } else {
+        const id = getOrCreateUserId();
+        setUserId(id);
+      }
+    });
+
+    // Listen for auth state changes (login, logout)
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const u = session.user;
+        const fullName =
+          u.user_metadata?.full_name || u.email?.split("@")[0];
+        setCurrentUser({
+          id: u.id,
+          email: u.email,
+          full_name: fullName,
+        });
+        setUserId(u.id);
+        setBooking((prev) => ({ ...prev, userId: u.id }));
+      } else {
+        setCurrentUser(null);
+      }
+    });
+
     const saved = getStoredBookingState();
     if (saved) {
-      setBooking((prev) => ({ ...prev, ...saved, userId: id }));
-    } else {
-      setBooking((prev) => ({ ...prev, userId: id }));
+      setBooking((prev) => ({ ...prev, ...saved }));
     }
     setMounted(true);
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const handleUpdateUserId = (newId: string) => {
@@ -310,6 +357,7 @@ export default function Home() {
       {/* Header */}
       <Header
         userId={userId}
+        user={currentUser}
         onUpdateUserId={handleUpdateUserId}
         onNavigateTab={scrollToSection}
         onResetDemo={handleResetDemo}
@@ -440,26 +488,53 @@ export default function Home() {
         )}
 
         {step === "seats" && (
-          <SeatMap
-            userId={userId}
-            bookingMode={booking.bookingMode || "single"}
-            onModeChange={(newMode) => {
-              setBooking((prev) => {
-                const next = { ...prev, bookingMode: newMode };
-                saveBookingState(next);
-                return next;
-              });
-            }}
-            currentHoldSeatId={booking.selectedSeatId}
-            currentHoldSeatNumber={booking.selectedSeatNumber}
-            currentSelectedSeats={booking.selectedSeats}
-            onHoldSuccess={handleHoldSuccess}
-            onMultiHoldSuccess={handleMultiHoldSuccess}
-            onReleaseHold={handleReleaseHold}
-            onProceedToCheckout={() => setStep("checkout")}
-            onBackToEvent={() => setStep("landing")}
-            refreshTrigger={seatsVersion}
-          />
+          <div className="space-y-4">
+            {!currentUser && (
+              <div className="p-4 rounded-2xl bg-indigo-950/70 border border-indigo-500/40 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3 text-xs sm:text-sm text-indigo-200">
+                  <span className="text-xl">🔒</span>
+                  <span>
+                    You are browsing live seats. <strong>Sign in</strong> or <strong>register</strong> to reserve seats and checkout.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    href="/login?redirect=/"
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-all"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/register?redirect=/"
+                    className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs transition-all"
+                  >
+                    Register
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            <SeatMap
+              userId={userId}
+              bookingMode={booking.bookingMode || "single"}
+              onModeChange={(newMode) => {
+                setBooking((prev) => {
+                  const next = { ...prev, bookingMode: newMode };
+                  saveBookingState(next);
+                  return next;
+                });
+              }}
+              currentHoldSeatId={booking.selectedSeatId}
+              currentHoldSeatNumber={booking.selectedSeatNumber}
+              currentSelectedSeats={booking.selectedSeats}
+              onHoldSuccess={handleHoldSuccess}
+              onMultiHoldSuccess={handleMultiHoldSuccess}
+              onReleaseHold={handleReleaseHold}
+              onProceedToCheckout={() => setStep("checkout")}
+              onBackToEvent={() => setStep("landing")}
+              refreshTrigger={seatsVersion}
+            />
+          </div>
         )}
 
         {step === "checkout" && (

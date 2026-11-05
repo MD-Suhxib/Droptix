@@ -1,25 +1,34 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    // 1. Verify authentication session
+    const authSupabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await authSupabase.auth.getUser();
 
-    const { eventId, userId } = body;
-
-    if (!eventId || !userId) {
+    if (authError || !user) {
       return NextResponse.json(
         {
           success: false,
-          error: "eventId and userId are required",
+          error: "Authentication required. Please log in to join the queue.",
         },
-        { status: 400 }
+        { status: 401 }
       );
     }
 
-    const { data, error } = await supabase.rpc("join_waitlist", {
-      p_event_id: eventId,
-      p_user_id: userId,
+    const verifiedUserId = user.id;
+
+    const body = await request.json().catch(() => ({}));
+    const { eventId = 1 } = body;
+
+    const { data, error } = await adminSupabase.rpc("join_waitlist", {
+      p_event_id: Number(eventId),
+      p_user_id: verifiedUserId,
     });
 
     if (error) {
@@ -32,9 +41,23 @@ export async function POST(request: Request) {
       );
     }
 
+    const queueRow = data?.[0] as Record<string, unknown> | undefined;
+    const waitlistId =
+      (queueRow?.id as number) ??
+      (queueRow?.waitlist_id as number) ??
+      (queueRow?.p_waitlist_id as number);
+
+    // Populate user_uuid
+    if (waitlistId) {
+      await adminSupabase
+        .from("waitlist")
+        .update({ user_uuid: verifiedUserId })
+        .eq("id", waitlistId);
+    }
+
     return NextResponse.json({
       success: true,
-      queue: data?.[0] ?? null,
+      queue: queueRow ?? null,
     });
   } catch {
     return NextResponse.json(

@@ -128,6 +128,25 @@ export async function POST(request: Request) {
 
             if (ticketId) {
                 confirmedTicketIds.push(Number(ticketId));
+
+                // Populate user_uuid on the confirmed ticket
+                try {
+                    const { data: holdRow } = await supabase
+                        .from("holds")
+                        .select("user_uuid, user_id")
+                        .eq("id", currentHoldId)
+                        .maybeSingle();
+
+                    const userUuid = holdRow?.user_uuid || body.userId;
+                    if (userUuid) {
+                        await supabase
+                            .from("tickets")
+                            .update({ user_uuid: userUuid })
+                            .eq("id", ticketId);
+                    }
+                } catch (ticketUuidErr) {
+                    console.error("Error setting ticket user_uuid:", ticketUuidErr);
+                }
             }
         }
 

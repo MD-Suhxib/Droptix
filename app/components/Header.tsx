@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 
 interface HeaderProps {
-  userId: string;
+  userId?: string;
+  user?: { id: string; email?: string; full_name?: string } | null;
   onUpdateUserId?: (newId: string) => void;
   onNavigateTab?: (sectionId: string) => void;
   onResetDemo?: () => void;
@@ -14,21 +18,28 @@ interface HeaderProps {
 
 export function Header({
   userId,
-  onUpdateUserId,
+  user,
   onNavigateTab,
-  onResetDemo,
   onOpenAdmin,
   onGoHome,
 }: HeaderProps) {
-  const [isEditingUser, setIsEditingUser] = useState(false);
-  const [tempUserId, setTempUserId] = useState(userId);
+  const router = useRouter();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const handleSaveUser = () => {
-    if (onUpdateUserId && tempUserId.trim()) {
-      onUpdateUserId(tempUserId.trim());
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      router.refresh();
+      window.location.reload();
+    } catch {
+      setIsLoggingOut(false);
     }
-    setIsEditingUser(false);
   };
+
+  const displayName = user?.full_name || user?.email || (userId ? `User: ${userId.slice(0, 10)}` : null);
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
@@ -36,7 +47,7 @@ export function Header({
         {/* Brand Logo */}
         <button
           onClick={onGoHome}
-          className="group flex items-center gap-2.5 text-left focus:outline-none"
+          className="group flex items-center gap-2.5 text-left focus:outline-none cursor-pointer"
         >
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-400 font-black text-white shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
             ⚡
@@ -63,7 +74,7 @@ export function Header({
               onGoHome?.();
               onNavigateTab?.("event-details");
             }}
-            className="hover:text-white transition-colors"
+            className="hover:text-white transition-colors cursor-pointer"
           >
             Event Details
           </button>
@@ -72,7 +83,7 @@ export function Header({
               onGoHome?.();
               onNavigateTab?.("how-it-works");
             }}
-            className="hover:text-white transition-colors"
+            className="hover:text-white transition-colors cursor-pointer"
           >
             How It Works
           </button>
@@ -80,44 +91,45 @@ export function Header({
 
         {/* Right side controls */}
         <div className="flex items-center gap-3">
-          {/* User ID display / quick edit */}
-          <div className="relative flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2.5 py-1 text-xs text-zinc-300">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-[11px] text-zinc-500 hidden sm:inline">User:</span>
-            {isEditingUser ? (
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={tempUserId}
-                  onChange={(e) => setTempUserId(e.target.value)}
-                  className="w-28 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-white outline-none ring-1 ring-indigo-500"
-                  autoFocus
-                  onKeyDown={(e) => e.key === "Enter" && handleSaveUser()}
-                />
-                <button
-                  onClick={handleSaveUser}
-                  className="text-emerald-400 hover:text-emerald-300 font-bold px-1"
-                >
-                  ✓
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => {
-                  setTempUserId(userId);
-                  setIsEditingUser(true);
-                }}
-                title="Click to edit user ID"
-                className="font-mono text-zinc-200 hover:text-indigo-400 transition-colors flex items-center gap-1"
+          {/* User Auth Info */}
+          {user ? (
+            <div className="flex items-center gap-2">
+              <div
+                title={`Logged in as ${user.email || user.id}`}
+                className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-950/60 px-3 py-1.5 text-xs text-indigo-200"
               >
-                <span>{userId}</span>
-                <span className="text-[10px] text-zinc-500">✏️</span>
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="font-bold max-w-[140px] truncate">
+                  {displayName}
+                </span>
+              </div>
+              <button
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="text-xs text-zinc-400 hover:text-white px-3 py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isLoggingOut ? "..." : "Log Out"}
               </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link
+                href="/login"
+                className="text-xs font-bold text-zinc-300 hover:text-white px-3.5 py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800 transition-all"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/register"
+                className="text-xs font-extrabold text-white px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500 hover:brightness-110 shadow-md shadow-indigo-900/30 transition-all"
+              >
+                Register
+              </Link>
+            </div>
+          )}
 
           {/* Live Sale Badge */}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
             Live Sale
           </span>
@@ -127,10 +139,10 @@ export function Header({
             <button
               onClick={onOpenAdmin}
               title="Open Admin Controls"
-              className="flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-950/50 px-3 py-1 text-xs font-semibold text-purple-300 hover:bg-purple-900/60 hover:text-purple-100 hover:border-purple-400 transition-all shadow-sm"
+              className="flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-950/50 px-3 py-1.5 text-xs font-semibold text-purple-300 hover:bg-purple-900/60 hover:text-purple-100 hover:border-purple-400 transition-all shadow-sm cursor-pointer"
             >
               <span>🛡️</span>
-              <span>Admin</span>
+              <span className="hidden sm:inline">Admin</span>
             </button>
           )}
         </div>

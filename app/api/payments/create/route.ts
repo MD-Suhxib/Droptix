@@ -1,10 +1,30 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 import { fakePayment } from "@/lib/fake-payment";
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        // 1. Verify authentication session
+        const authSupabase = await createClient();
+        const {
+            data: { user },
+            error: authError,
+        } = await authSupabase.auth.getUser();
 
+        if (authError || !user) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Authentication required. Please log in to complete payment.",
+                },
+                { status: 401 }
+            );
+        }
+
+        const verifiedUserId = user.id;
+
+        const body = await request.json().catch(() => ({}));
         const {
             holdId,
             holdIds,
@@ -31,13 +51,43 @@ export async function POST(request: Request) {
             );
         }
 
-        // Simulate the external payment provider.
+        // 2. Security Check: verify that these hold(s) belong to the authenticated user
+        const { data: userHolds, error: holdError } = await adminSupabase
+            .from("holds")
+            .select("id, user_id, user_uuid, status")
+            .in("id", targetHoldIds);
+
+        if (holdError || !userHolds || userHolds.length !== targetHoldIds.length) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Could not verify seat holds.",
+                },
+                { status: 400 }
+            );
+        }
+
+        const isOwner = userHolds.every(
+            (h) => h.user_uuid === verifiedUserId || h.user_id === verifiedUserId
+        );
+
+        if (!isOwner) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Unauthorized: You do not own one or more of these seat holds.",
+                },
+                { status: 403 }
+            );
+        }
+
+        // 3. Simulate the external payment provider
         const payment = await fakePayment({
             delayMs,
             shouldFail,
         });
 
-        // Simulate a failed payment.
+        // Simulate a failed payment
         if (payment.status === "FAILED") {
             return NextResponse.json({
                 success: false,
@@ -46,7 +96,7 @@ export async function POST(request: Request) {
             });
         }
 
-        // Send the successful payment callback.
+        // 4. Send the successful payment callback with verified user ID
         const webhookResponse = await fetch(
             `${new URL(request.url).origin}/api/payments/webhook`,
             {
@@ -60,6 +110,7 @@ export async function POST(request: Request) {
                     providerPaymentId: payment.providerPaymentId,
                     amount,
                     status: payment.status,
+                    userId: verifiedUserId,
                 }),
             }
         );
@@ -79,7 +130,7 @@ export async function POST(request: Request) {
             );
         }
 
-        // Simulate the provider sending the exact same callback twice.
+        // Simulate the provider sending the exact same callback twice
         let duplicateResult = null;
 
         if (duplicateCallback) {
@@ -96,6 +147,7 @@ export async function POST(request: Request) {
                         providerPaymentId: payment.providerPaymentId,
                         amount,
                         status: payment.status,
+                        userId: verifiedUserId,
                     }),
                 }
             );

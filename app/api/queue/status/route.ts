@@ -1,28 +1,39 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 
 export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
+        const eventId = searchParams.get("eventId") || "1";
 
-        const eventId = searchParams.get("eventId");
-        const userId = searchParams.get("userId");
+        // Try getting verified user first
+        let targetUserId = searchParams.get("userId");
+        try {
+            const authSupabase = await createClient();
+            const { data: { user } } = await authSupabase.auth.getUser();
+            if (user) {
+                targetUserId = user.id;
+            }
+        } catch {
+            // fallback to searchParam if session unavailable
+        }
 
-        if (!eventId || !userId) {
+        if (!targetUserId) {
             return NextResponse.json(
                 {
                     success: false,
-                    error: "eventId and userId are required",
+                    error: "Authentication or userId is required",
                 },
                 { status: 400 }
             );
         }
 
-        const { data, error } = await supabase
+        const { data, error } = await adminSupabase
             .from("waitlist")
-            .select("id, position, status")
-            .eq("event_id", eventId)
-            .eq("user_id", userId)
+            .select("id, position, status, user_id, user_uuid")
+            .eq("event_id", Number(eventId))
+            .or(`user_uuid.eq.${targetUserId},user_id.eq.${targetUserId}`)
             .eq("status", "WAITING")
             .maybeSingle();
 
@@ -58,9 +69,9 @@ export async function GET(request: Request) {
         return NextResponse.json(
             {
                 success: false,
-                error: "Invalid request",
+                error: "Failed to fetch queue status",
             },
-            { status: 400 }
+            { status: 500 }
         );
     }
 }

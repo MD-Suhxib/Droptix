@@ -1,26 +1,35 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
-        const { userId, seatId } = body;
+        // 1. Verify authentication session
+        const authSupabase = await createClient();
+        const {
+            data: { user },
+            error: authError,
+        } = await authSupabase.auth.getUser();
 
-        if (!userId) {
+        if (authError || !user) {
             return NextResponse.json(
                 {
                     success: false,
-                    error: "userId is required to release a hold",
+                    error: "Authentication required. Please sign in to release seats.",
                 },
-                { status: 400 }
+                { status: 401 }
             );
         }
 
-        // Find active holds for this user
-        let query = supabase
+        const verifiedUserId = user.id;
+        const body = await request.json().catch(() => ({}));
+        const { seatId } = body;
+
+        // Find active holds for this verified user
+        let query = adminSupabase
             .from("holds")
             .select("id, seat_id")
-            .eq("user_id", userId)
+            .or(`user_uuid.eq.${verifiedUserId},user_id.eq.${verifiedUserId}`)
             .eq("status", "ACTIVE");
 
         if (seatId) {
@@ -51,7 +60,7 @@ export async function POST(request: Request) {
         const seatIds = activeHolds.map((h) => h.seat_id);
 
         // 1. Mark holds as CANCELLED
-        const { error: cancelError } = await supabase
+        const { error: cancelError } = await adminSupabase
             .from("holds")
             .update({ status: "CANCELLED" })
             .in("id", holdIds);
@@ -67,7 +76,7 @@ export async function POST(request: Request) {
         }
 
         // 2. Revert seats back to AVAILABLE
-        const { error: seatError } = await supabase
+        const { error: seatError } = await adminSupabase
             .from("seats")
             .update({ status: "AVAILABLE" })
             .in("id", seatIds)
@@ -99,4 +108,3 @@ export async function POST(request: Request) {
         );
     }
 }
-

@@ -1,10 +1,29 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        // 1. Verify authentication session
+        const authSupabase = await createClient();
+        const {
+            data: { user },
+            error: authError,
+        } = await authSupabase.auth.getUser();
 
+        if (authError || !user) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Authentication required. Please log in to cancel tickets.",
+                },
+                { status: 401 }
+            );
+        }
+
+        const verifiedUserId = user.id;
+
+        const body = await request.json().catch(() => ({}));
         const { ticketId } = body;
 
         if (!ticketId) {
@@ -28,7 +47,38 @@ export async function POST(request: Request) {
             );
         }
 
-        const { data, error } = await supabase.rpc("cancel_ticket", {
+        // 2. Verify ticket ownership
+        const { data: ticketRow, error: ticketFetchError } = await adminSupabase
+            .from("tickets")
+            .select("id, user_id, user_uuid")
+            .eq("id", numericTicketId)
+            .maybeSingle();
+
+        if (ticketFetchError || !ticketRow) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Ticket not found",
+                },
+                { status: 404 }
+            );
+        }
+
+        const isOwner =
+            ticketRow.user_uuid === verifiedUserId ||
+            ticketRow.user_id === verifiedUserId;
+
+        if (!isOwner) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "Unauthorized: You do not own this ticket.",
+                },
+                { status: 403 }
+            );
+        }
+
+        const { data, error } = await adminSupabase.rpc("cancel_ticket", {
             p_ticket_id: numericTicketId,
         });
 

@@ -1,24 +1,43 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
+import { supabase as adminSupabase } from "@/lib/supabase";
 import { rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        // 1. Verify authentication session
+        const authSupabase = await createClient();
+        const {
+            data: { user },
+            error: authError,
+        } = await authSupabase.auth.getUser();
 
-        const { seatId, seatIds, userId, mode = "single", previousSeatId } = body;
-
-        if ((!seatId && (!seatIds || !seatIds.length)) || !userId) {
+        if (authError || !user) {
             return NextResponse.json(
                 {
                     success: false,
-                    error: "seatId (or seatIds) and userId are required",
+                    error: "Authentication required. Please sign in to hold seats.",
+                },
+                { status: 401 }
+            );
+        }
+
+        const verifiedUserId = user.id; // Verified UUID
+
+        const body = await request.json().catch(() => ({}));
+        const { seatId, seatIds, mode = "single", previousSeatId } = body;
+
+        if (!seatId && (!seatIds || !seatIds.length)) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: "seatId (or seatIds) is required",
                 },
                 { status: 400 }
             );
         }
 
-        if (!rateLimit(userId)) {
+        if (!rateLimit(verifiedUserId)) {
             return NextResponse.json(
                 {
                     success: false,
@@ -28,11 +47,11 @@ export async function POST(request: Request) {
             );
         }
 
-        // Fetch current active holds for this user
-        const { data: userActiveHolds } = await supabase
+        // Fetch current active holds for this verified user
+        const { data: userActiveHolds } = await adminSupabase
             .from("holds")
-            .select("id, seat_id, expires_at")
-            .eq("user_id", userId)
+            .select("id, seat_id, expires_at, user_id, user_uuid")
+            .or(`user_uuid.eq.${verifiedUserId},user_id.eq.${verifiedUserId}`)
             .eq("status", "ACTIVE");
 
         const activeHolds = userActiveHolds || [];
@@ -63,7 +82,7 @@ export async function POST(request: Request) {
             // For each requested seat:
             for (const sId of requestedSeatIds) {
                 // Fetch seatNumber for this seat
-                const { data: seatRow } = await supabase
+                const { data: seatRow } = await adminSupabase
                     .from("seats")
                     .select("seat_number")
                     .eq("id", sId)
@@ -74,6 +93,14 @@ export async function POST(request: Request) {
                 // If user already has an active hold for this seat, retain it
                 const existingHold = activeHolds.find((h) => h.seat_id === sId);
                 if (existingHold) {
+                    // Ensure user_uuid is set
+                    if (!existingHold.user_uuid) {
+                        await adminSupabase
+                            .from("holds")
+                            .update({ user_uuid: verifiedUserId })
+                            .eq("id", existingHold.id);
+                    }
+
                     results.push({
                         holdId: existingHold.id,
                         seatId: existingHold.seat_id,
@@ -83,10 +110,10 @@ export async function POST(request: Request) {
                     continue;
                 }
 
-                // Otherwise, call hold_seat for this seat
-                const { data, error } = await supabase.rpc("hold_seat", {
+                // Call hold_seat for this seat with verified user ID
+                const { data, error } = await adminSupabase.rpc("hold_seat", {
                     p_seat_id: sId,
-                    p_user_id: userId,
+                    p_user_id: verifiedUserId,
                 });
 
                 if (error) {
@@ -113,6 +140,14 @@ export async function POST(request: Request) {
                     (holdObj?.expiresAt as string) ??
                     new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
+                // Populate user_uuid on newly created hold
+                if (actualHoldId) {
+                    await adminSupabase
+                        .from("holds")
+                        .update({ user_uuid: verifiedUserId })
+                        .eq("id", actualHoldId);
+                }
+
                 results.push({
                     holdId: actualHoldId,
                     seatId: sId,
@@ -138,6 +173,14 @@ export async function POST(request: Request) {
             (h) => h.seat_id === numericSeatId
         );
         if (sameSeatHold) {
+            // Ensure user_uuid is populated
+            if (!sameSeatHold.user_uuid) {
+                await adminSupabase
+                    .from("holds")
+                    .update({ user_uuid: verifiedUserId })
+                    .eq("id", sameSeatHold.id);
+            }
+
             return NextResponse.json({
                 success: true,
                 hold: sameSeatHold,
@@ -163,13 +206,17 @@ export async function POST(request: Request) {
             let seatsToRevert: number[] = holdsToCancel.map((h) => h.seat_id);
 
             // Also include previousSeatId explicitly passed from frontend if different
-            if (previousSeatId && !seatsToRevert.includes(Number(previousSeatId)) && Number(previousSeatId) !== numericSeatId) {
+            if (
+                previousSeatId &&
+                !seatsToRevert.includes(Number(previousSeatId)) &&
+                Number(previousSeatId) !== numericSeatId
+            ) {
                 seatsToRevert.push(Number(previousSeatId));
             }
 
             if (holdsToCancel.length > 0) {
                 const holdIdsToCancel = holdsToCancel.map((h) => h.id);
-                await supabase
+                await adminSupabase
                     .from("holds")
                     .update({ status: "CANCELLED" })
                     .in("id", holdIdsToCancel);
@@ -178,24 +225,21 @@ export async function POST(request: Request) {
             if (seatsToRevert.length > 0) {
                 releasedSeatIds = seatsToRevert;
                 // Revert previous seats back to AVAILABLE in database
-                await supabase
+                await adminSupabase
                     .from("seats")
                     .update({ status: "AVAILABLE" })
                     .in("id", seatsToRevert);
             }
         }
 
-        // Now atomically hold the newly requested seat
-        const { data, error } = await supabase.rpc("hold_seat", {
+        // Atomically hold the newly requested seat
+        const { data, error } = await adminSupabase.rpc("hold_seat", {
             p_seat_id: numericSeatId,
-            p_user_id: userId,
+            p_user_id: verifiedUserId,
         });
 
         if (error) {
-            const isConflict = error.message.includes(
-                "Seat is currently held"
-            );
-
+            const isConflict = error.message.includes("Seat is currently held");
             return NextResponse.json(
                 {
                     success: false,
@@ -203,6 +247,20 @@ export async function POST(request: Request) {
                 },
                 { status: isConflict ? 409 : 400 }
             );
+        }
+
+        const holdObj = data?.[0] as Record<string, unknown> | undefined;
+        const actualHoldId =
+            (holdObj?.id as number) ??
+            (holdObj?.hold_id as number) ??
+            (holdObj?.p_hold_id as number);
+
+        // Populate user_uuid on newly created hold
+        if (actualHoldId) {
+            await adminSupabase
+                .from("holds")
+                .update({ user_uuid: verifiedUserId })
+                .eq("id", actualHoldId);
         }
 
         return NextResponse.json({
